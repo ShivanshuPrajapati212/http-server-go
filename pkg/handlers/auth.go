@@ -15,13 +15,14 @@ import (
 )
 
 var (
-	key   []byte = []byte("fsdf")
+	key   = []byte("fdfdfidfufsdf")
 	t     *jwt.Token
 	token string
 )
 
 func SignupHandler(w http.ResponseWriter, r *http.Request) {
 	var user models.User
+	var userFound models.User
 
 	if err := json.NewDecoder(r.Body).Decode(&user); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
@@ -35,6 +36,14 @@ func SignupHandler(w http.ResponseWriter, r *http.Request) {
 	defer client.Disconnect(context.Background())
 	coll := client.Database(database.DATABASE_NAME).Collection("user")
 
+	filter := bson.D{{"email", user.Email}}
+
+	found := coll.FindOne(context.TODO(), filter).Decode(&userFound)
+
+	if found != mongo.ErrNoDocuments {
+		fmt.Fprintln(w, "User with that email exits.")
+		return
+	}
 	result, err := coll.InsertOne(context.TODO(), user)
 	if err != nil {
 		panic(err)
@@ -50,7 +59,8 @@ func SignupHandler(w http.ResponseWriter, r *http.Request) {
 		panic(err)
 	}
 
-	fmt.Fprintf(w, "Authentication Token: %s", token)
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]string{"token": token})
 }
 
 func LoginHandler(w http.ResponseWriter, r *http.Request) {
@@ -88,5 +98,15 @@ func LoginHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	res, _ := bson.MarshalExtJSON(userFound, false, false)
-	fmt.Fprintln(w, string(res))
+
+	claims := jwt.MapClaims{"user": res}
+
+	t = jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
+	token, err = t.SignedString(key)
+	if err != nil {
+		panic(err)
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]string{"token": token})
 }
